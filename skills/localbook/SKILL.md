@@ -18,19 +18,24 @@ Use this skill to query local independent bookstores through the `localbook` CLI
 2. **Read-only + human handoff:** never automate login, cart, reservation, or payment. Always give the user `buyUrl` / `bookUrl` / bookstore `url`.
 3. Respect the local cache and built-in rate limit (≥ 1 s). Use `--no-cache` only if the user asks for up-to-the-minute stock.
 4. Do not run bulk query loops.
-5. Default `--source` is `all`. Use `localbook sources --json` to list adapters.
+5. Default `--source` is `all`. `--source` also accepts a comma-separated list of adapter ids. Use `--country` / `-c` with ISO 3166-1 alpha-2 codes to restrict adapters. Combining both is an intersection. Use `localbook sources --json` and `localbook countries --json` to list adapters and coverage.
 
 ## Main commands
 
 ```bash
 # List registered sources
 localbook sources --json
+localbook sources --country es --json
+
+# List countries covered by adapters
+localbook countries --json
 
 # Check environment, connectivity, and selectors
 localbook doctor --json
 
 # Search books
 localbook search "don quijote" --limit 5 --json
+localbook search "don quijote" --country es --limit 5 --json
 
 # Full record by ISBN (hyphens or digits)
 localbook isbn 9788420412146 --json
@@ -44,7 +49,7 @@ localbook bookstores --postal-code 30001 --json
 localbook bookstores --province "Murcia" --name "Corelia" --json
 ```
 
-MCP tools: `search_books`, `get_book_by_isbn`, `check_book_stock`, `find_bookstores`, `list_sources`, `doctor`. Optional `source` argument defaults to `all`.
+MCP tools: `search_books`, `get_book_by_isbn`, `check_book_stock`, `find_bookstores`, `list_sources`, `list_countries`, `doctor`. Optional `source` is a string or array of ids and defaults to `all`. Optional `country` is a string or array of ISO alpha-2 codes. `list_sources` accepts optional `country`.
 
 ## How to answer the user
 - Summarize title, authors, publisher, price, and ISBN. Mention `source` when more than one adapter is in play.

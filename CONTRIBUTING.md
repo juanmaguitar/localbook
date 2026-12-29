@@ -6,7 +6,8 @@ localbook talks to bookstore sources through adapters. TodosTusLibros is the fir
 
 1. Create `src/adapters/<id>/` with the adapter implementation, parsers, and any country-specific helpers (province maps, postal-code rules, selectors).
 2. Implement `BookstoreAdapter` from `src/adapters/types.ts`:
-   - `id`, `name`, `homepage`, `countries` (ISO 3166-1 alpha-2), `capabilities`
+   - `id`, `name`, `homepage`, `countries`, `capabilities`
+   - Declare `countries` as ISO 3166-1 alpha-2 codes for every country the adapter actually covers (for example `["ES"]` or `["PT", "FR"]`). `--country`, `localbook sources --country`, `localbook countries`, and MCP `country` / `list_countries` all read this field.
    - `search`, `getByIsbn`, `getStock`, `listBookstores`, and `doctor` when the matching capability is true
    - optional `coversPostalCode(postalCode)` so `--source all` can skip adapters that do not cover that location
 3. Register the adapter in `src/adapters/registry.ts`.

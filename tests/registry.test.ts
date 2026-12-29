@@ -105,6 +105,8 @@ test("fan-out keeps successful source results when another source fails", async 
 
   const res = await searchBooks("don quijote", { source: "all", limit: 5 }, registry);
   assert.equal(res.source, "all");
+  assert.deepEqual(res.sources, ["ok-source", "fail-source"]);
+  assert.equal(res.countries, null);
   assert.equal(res.results.length, 1);
   assert.equal(res.results[0]?.source, "ok-source");
   assert.equal(res.results[0]?.title, "Fake Book");

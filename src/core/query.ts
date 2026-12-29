@@ -1,11 +1,13 @@
-import { AdapterRegistry, defaultRegistry } from "../adapters/registry.js";
+import { AdapterRegistry, defaultRegistry, parseSourceSelector, type SourceInput } from "../adapters/registry.js";
 import type { AdapterCapability, BookstoreAdapter } from "../adapters/types.js";
+import { countryDisplayName, parseCountryCodes, type CountryInput } from "./countries.js";
 import { CLI_VERSION, PoliteHttpClient } from "./http.js";
 import { normalizeIsbn } from "./isbn.js";
 import {
   BookDetail,
   BookstoreSearchResult,
   CliError,
+  CountriesResult,
   DoctorReport,
   IsbnLookupResult,
   SearchResult,
@@ -13,6 +15,11 @@ import {
   SourcesResult,
   StockResult,
 } from "./types.js";
+
+export interface QuerySelectionOptions {
+  source?: SourceInput;
+  country?: CountryInput;
+}
 
 function toSourceError(source: string, err: unknown): SourceError {
   if (err instanceof CliError) {
@@ -60,13 +67,26 @@ function requireMethod<T>(adapter: BookstoreAdapter, capability: AdapterCapabili
   return method;
 }
 
+function requestedSourceLabel(source?: SourceInput): string {
+  const parsed = parseSourceSelector(source);
+  return parsed === "all" ? "all" : parsed.join(",");
+}
+
+function fanOutMeta(adapters: BookstoreAdapter[], country?: CountryInput) {
+  return {
+    sources: adapters.map((adapter) => adapter.id),
+    countries: parseCountryCodes(country),
+  };
+}
+
 export async function searchBooks(
   query: string,
-  options: { source?: string; limit?: number; noCache?: boolean } = {},
+  options: QuerySelectionOptions & { limit?: number; noCache?: boolean } = {},
   registry: AdapterRegistry = defaultRegistry
 ): Promise<SearchResult> {
   const adapters = registry.resolve({
     source: options.source,
+    country: options.country,
     capability: "search",
   });
   const { successes, errors } = await fanOut(adapters, (adapter) =>
@@ -93,7 +113,8 @@ export async function searchBooks(
   const first = successes[0]?.value;
 
   return {
-    source: (options.source ?? "all").trim() || "all",
+    source: requestedSourceLabel(options.source),
+    ...fanOutMeta(adapters, options.country),
     query: first?.query ?? query,
     totalEstimate: successes.reduce<number | null>((sum, item) => {
       if (item.value.totalEstimate === null) return sum;
@@ -109,12 +130,13 @@ export async function searchBooks(
 
 export async function getBookByIsbn(
   isbn: string,
-  options: { source?: string; noCache?: boolean } = {},
+  options: QuerySelectionOptions & { noCache?: boolean } = {},
   registry: AdapterRegistry = defaultRegistry
 ): Promise<IsbnLookupResult> {
   const normalized = normalizeIsbn(isbn);
   const adapters = registry.resolve({
     source: options.source,
+    country: options.country,
     capability: "isbn",
   });
   const { successes, errors } = await fanOut(adapters, (adapter) =>
@@ -138,7 +160,8 @@ export async function getBookByIsbn(
   const first = successes[0]!;
 
   return {
-    source: (options.source ?? "all").trim() || "all",
+    source: requestedSourceLabel(options.source),
+    ...fanOutMeta(adapters, options.country),
     fromCache: successes.every((item) => item.value.fromCache),
     book: first.value.book,
     books,
@@ -148,8 +171,7 @@ export async function getBookByIsbn(
 
 export async function checkBookStock(
   isbn: string,
-  options: {
-    source?: string;
+  options: QuerySelectionOptions & {
     postalCode?: string;
     city?: string;
     province?: string;
@@ -161,6 +183,7 @@ export async function checkBookStock(
 ): Promise<StockResult> {
   const adapters = registry.resolve({
     source: options.source,
+    country: options.country,
     capability: "stock",
     postalCode: options.postalCode,
   });
@@ -191,7 +214,8 @@ export async function checkBookStock(
   const limit = options.limit ?? 20;
 
   return {
-    source: (options.source ?? "all").trim() || "all",
+    source: requestedSourceLabel(options.source),
+    ...fanOutMeta(adapters, options.country),
     isbn: first.isbn,
     isbnFormatted: first.isbnFormatted,
     title: first.title,
@@ -206,8 +230,7 @@ export async function checkBookStock(
 }
 
 export async function findBookstores(
-  options: {
-    source?: string;
+  options: QuerySelectionOptions & {
     postalCode?: string;
     city?: string;
     province?: string;
@@ -219,6 +242,7 @@ export async function findBookstores(
 ): Promise<BookstoreSearchResult> {
   const adapters = registry.resolve({
     source: options.source,
+    country: options.country,
     capability: "bookstores",
     postalCode: options.postalCode,
   });
@@ -249,7 +273,8 @@ export async function findBookstores(
   const limit = options.limit ?? 30;
 
   return {
-    source: (options.source ?? "all").trim() || "all",
+    source: requestedSourceLabel(options.source),
+    ...fanOutMeta(adapters, options.country),
     filters: first.filters,
     pageTitle: successes.length === 1 ? first.pageTitle : null,
     count: Math.min(bookstores.length, Math.max(1, limit) * Math.max(1, successes.length)),
@@ -259,17 +284,45 @@ export async function findBookstores(
   };
 }
 
-export function listSources(registry: AdapterRegistry = defaultRegistry): SourcesResult {
-  const sources = registry.listInfo();
-  return { count: sources.length, sources };
+export function listSources(
+  options: { country?: CountryInput } = {},
+  registry: AdapterRegistry = defaultRegistry
+): SourcesResult {
+  const countries = parseCountryCodes(options.country);
+  const sources = registry.listInfo(options.country);
+  return { count: sources.length, sources, countries };
+}
+
+export function listCountries(registry: AdapterRegistry = defaultRegistry): CountriesResult {
+  const byCountry = new Map<string, CountriesResult["countries"][number]>();
+
+  for (const adapter of registry.list()) {
+    for (const raw of adapter.countries) {
+      const code = raw.trim().toUpperCase();
+      if (!code) continue;
+      const current = byCountry.get(code) ?? {
+        code,
+        name: countryDisplayName(code),
+        adapters: [],
+      };
+      current.adapters.push({
+        id: adapter.id,
+        capabilities: { ...adapter.capabilities },
+      });
+      byCountry.set(code, current);
+    }
+  }
+
+  const countries = [...byCountry.values()].sort((a, b) => a.code.localeCompare(b.code));
+  return { count: countries.length, countries };
 }
 
 export async function runDoctor(
-  options: { source?: string } = {},
+  options: QuerySelectionOptions = {},
   registry: AdapterRegistry = defaultRegistry,
   http: PoliteHttpClient = new PoliteHttpClient()
 ): Promise<DoctorReport> {
-  const adapters = registry.resolveSources(options.source);
+  const adapters = registry.resolveSources(options.source, options.country);
   const doctorAdapters = adapters.filter((adapter) => adapter.doctor);
   const { successes, errors } = await fanOut(doctorAdapters, (adapter) =>
     requireMethod(adapter, "search", adapter.doctor?.bind(adapter))()
@@ -283,7 +336,9 @@ export async function runDoctor(
     ok: sourcesOk && cache.writable,
     version: CLI_VERSION,
     nodeVersion: process.version,
-    source: (options.source ?? "all").trim() || "all",
+    source: requestedSourceLabel(options.source),
+    queriedSources: doctorAdapters.map((adapter) => adapter.id),
+    countries: parseCountryCodes(options.country),
     cache,
     rateLimitMs: http.rateLimitMs,
     sources,

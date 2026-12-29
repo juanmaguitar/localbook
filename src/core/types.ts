@@ -7,7 +7,9 @@ export type ErrorCode =
   | "PARSE_ERROR"
   | "CSRF_ERROR"
   | "CACHE_ERROR"
-  | "UNKNOWN_SOURCE";
+  | "UNKNOWN_SOURCE"
+  | "INVALID_COUNTRY"
+  | "NO_MATCHING_SOURCE";
 
 export class CliError extends Error {
   public readonly code: ErrorCode;
@@ -83,7 +85,14 @@ export interface BookDetail extends Book {
   buyUrl: string;
 }
 
-export interface SearchResult {
+export interface FanOutMeta {
+  /** Adapter ids actually queried after source, country, capability, and postal-code filters. */
+  sources?: string[];
+  /** Normalized country filter applied to this query, or null when none was requested. */
+  countries?: string[] | null;
+}
+
+export interface SearchResult extends FanOutMeta {
   source: string;
   query: string;
   totalEstimate: number | null;
@@ -123,7 +132,7 @@ export interface BookstoreStock {
   bookUrl: string;
 }
 
-export interface StockResult {
+export interface StockResult extends FanOutMeta {
   source: string;
   isbn: string;
   isbnFormatted: string;
@@ -153,7 +162,7 @@ export interface Bookstore {
   url: string;
 }
 
-export interface BookstoreSearchResult {
+export interface BookstoreSearchResult extends FanOutMeta {
   source: string;
   filters: {
     postalCode: string | null;
@@ -169,7 +178,7 @@ export interface BookstoreSearchResult {
   errors?: SourceError[];
 }
 
-export interface IsbnLookupResult {
+export interface IsbnLookupResult extends FanOutMeta {
   source: string;
   fromCache: boolean;
   book: BookDetail;
@@ -193,6 +202,23 @@ export interface SourceInfo {
 export interface SourcesResult {
   count: number;
   sources: SourceInfo[];
+  countries?: string[] | null;
+}
+
+export interface CountryAdapterInfo {
+  id: string;
+  capabilities: SourceInfo["capabilities"];
+}
+
+export interface CountryCoverage {
+  code: string;
+  name: string;
+  adapters: CountryAdapterInfo[];
+}
+
+export interface CountriesResult {
+  count: number;
+  countries: CountryCoverage[];
 }
 
 export interface SourceDoctorReport {
@@ -217,6 +243,9 @@ export interface DoctorReport {
   version: string;
   nodeVersion: string;
   source: string;
+  /** Adapter ids selected for this doctor run. Per-source reports stay in `sources`. */
+  queriedSources?: string[];
+  countries?: string[] | null;
   cache: {
     dir: string;
     writable: boolean;
