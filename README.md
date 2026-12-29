@@ -9,8 +9,8 @@ CLI and stdio MCP server that help AI agents locate books in local (physical, in
 - **Read-only and polite:** identifiable User-Agent, ≥ 1000 ms between live requests, cache in `~/.cache/localbook` (or `$XDG_CACHE_HOME/localbook`). HTML/search/bookstore listings cache for 1 h; stock caches for 15 min.
 - **Human and agent friendly:** readable output by default, deterministic `--json` on stdout, structured errors on stderr.
 - **Agent layer:** plain-text runbook in [`AI.txt`](./AI.txt) and skill [`skills/localbook/SKILL.md`](./skills/localbook/SKILL.md).
-- **MCP stdio (`localbook-mcp` or `localbook mcp`):** `search_books`, `get_book_by_isbn`, `check_book_stock`, `find_bookstores`, `list_sources`, `doctor`.
-- **Adapter architecture:** `--source all` fans out to every adapter that supports the command. A failing source does not hide results from others.
+- **MCP stdio (`localbook-mcp` or `localbook mcp`):** `search_books`, `get_book_by_isbn`, `check_book_stock`, `find_bookstores`, `list_sources`, `list_countries`, `doctor`.
+- **Adapter architecture:** `--source all` fans out to every adapter that supports the command. `--source` also accepts a comma-separated list of adapter ids. `--country` / `-c` keeps adapters that cover at least one requested ISO 3166-1 alpha-2 country. Combining both is an intersection. A failing source does not hide results from others.
 
 ## Install and local development
 
@@ -39,13 +39,14 @@ localbook-mcp
 
 ## Commands
 
-Default `--source` is `all`. Unknown ids fail with `UNKNOWN_SOURCE` and list valid ids.
+Default `--source` is `all`. `--source` accepts one id, a comma-separated list (`todostuslibros,iberlibro`), or `all`. `--country` / `-c` accepts comma-separated ISO 3166-1 alpha-2 codes (`es`, `ES,PT`) and is case-insensitive. Unknown ids fail with `UNKNOWN_SOURCE`. Invalid country codes fail with `INVALID_COUNTRY`. If the source and country filters match no adapter, the command fails with `NO_MATCHING_SOURCE`.
 
 ### `localbook search <query>`
 
 ```bash
 localbook search "don quijote" --limit 5
 localbook search "don quijote" --source todostuslibros --json
+localbook search "don quijote" --country es --limit 5 --json
 ```
 
 ### `localbook isbn <isbn>`
@@ -78,6 +79,15 @@ localbook bookstores --province "Murcia" --name "Corelia" --json
 
 ```bash
 localbook sources --json
+localbook sources --country es --json
+```
+
+### `localbook countries`
+
+Lists every country covered by registered adapters, with the adapter ids and capabilities that serve each country.
+
+```bash
+localbook countries --json
 ```
 
 ### `localbook doctor`
@@ -87,6 +97,7 @@ Per-source connectivity and selector checks, plus cache and rate-limit status.
 ```bash
 localbook doctor --json
 localbook doctor --source todostuslibros --json
+localbook doctor --country es --json
 ```
 
 ### `localbook mcp`
@@ -103,16 +114,17 @@ Starts the same stdio MCP server as `localbook-mcp`.
 
 ## MCP server
 
-After `npm run build`, start the stdio server with `localbook-mcp`, `localbook mcp`, or `node dist/mcp.js`. Tools are read-only and accept an optional `source` argument (`all` by default):
+After `npm run build`, start the stdio server with `localbook-mcp`, `localbook mcp`, or `node dist/mcp.js`. Tools are read-only. Search, ISBN, stock, bookstore, and doctor tools accept optional `source` (string or array of ids, `all` by default) and optional `country` (string or array of ISO alpha-2 codes). `list_sources` accepts optional `country`.
 
 - `search_books`
 - `get_book_by_isbn`
 - `check_book_stock`
 - `find_bookstores`
 - `list_sources`
+- `list_countries`
 - `doctor`
 
-JSON results include `source` on books, stock entries, and bookstores. Fan-out responses include an `errors` array for sources that failed.
+JSON results include `source` on books, stock entries, and bookstores. Fan-out responses include `sources` (adapter ids actually queried), `countries` (the applied country filter, or `null`), and an `errors` array for sources that failed.
 
 ## Adding a source adapter
 
@@ -122,7 +134,7 @@ See [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
 - [`AI.txt`](./AI.txt) is the plain-text runbook.
 - Install [`skills/localbook/SKILL.md`](./skills/localbook/SKILL.md) in a compatible agent.
-- Connect `localbook-mcp` or `localbook mcp` for the six read-only tools.
+- Connect `localbook-mcp` or `localbook mcp` for the seven read-only tools.
 
 ## Tests
 

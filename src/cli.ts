@@ -5,6 +5,7 @@ import {
   checkBookStock,
   findBookstores,
   getBookByIsbn,
+  listCountries,
   listSources,
   runDoctor,
   searchBooks,
@@ -14,6 +15,7 @@ import {
   BookDetail,
   BookstoreSearchResult,
   CliError,
+  CountriesResult,
   DoctorReport,
   IsbnLookupResult,
   SearchResult,
@@ -146,8 +148,13 @@ function printBookstoresHuman(res: BookstoreSearchResult): void {
 }
 
 function printSourcesHuman(res: SourcesResult): void {
-  console.log(`Registered sources (${res.count})`);
+  const countryLabel = res.countries?.length ? ` in ${res.countries.join(", ")}` : "";
+  console.log(`Registered sources (${res.count})${countryLabel}`);
   console.log("");
+  if (res.sources.length === 0) {
+    console.log("No sources matched that country filter.");
+    return;
+  }
   for (const source of res.sources) {
     const caps = Object.entries(source.capabilities)
       .filter(([, enabled]) => enabled)
@@ -157,6 +164,25 @@ function printSourcesHuman(res: SourcesResult): void {
     console.log(`   Countries: ${source.countries.join(", ") || "—"}`);
     console.log(`   Homepage:  ${source.homepage}`);
     console.log(`   Capabilities: ${caps || "—"}`);
+  }
+}
+
+function printCountriesHuman(res: CountriesResult): void {
+  console.log(`Covered countries (${res.count})`);
+  console.log("");
+  if (res.countries.length === 0) {
+    console.log("No countries are covered by registered adapters.");
+    return;
+  }
+  for (const country of res.countries) {
+    console.log(`${country.code} — ${country.name}`);
+    for (const adapter of country.adapters) {
+      const caps = Object.entries(adapter.capabilities)
+        .filter(([, enabled]) => enabled)
+        .map(([name]) => name)
+        .join(", ");
+      console.log(`   ${adapter.id}: ${caps || "—"}`);
+    }
   }
 }
 
@@ -220,14 +246,16 @@ program
 program
   .command("search <query>")
   .description("Search books by title, author, or keywords")
-  .option("-s, --source <id|all>", "Source adapter id, or all", "all")
+  .option("-s, --source <ids|all>", "Source adapter id, comma-separated ids, or all", "all")
+  .option("-c, --country <codes>", "Comma-separated ISO 3166-1 alpha-2 country codes")
   .option("-l, --limit <n>", "Maximum number of results (1-50)", "10")
   .option("--json", "Structured JSON output", false)
   .option("--no-cache", "Ignore the local disk cache")
-  .action(async (query: string, opts: { source: string; limit: string; json: boolean; cache: boolean }) => {
+  .action(async (query: string, opts: { source: string; country?: string; limit: string; json: boolean; cache: boolean }) => {
     try {
       const res = await searchBooks(query, {
         source: opts.source,
+        country: opts.country,
         limit: parseLimit(opts.limit),
         noCache: !opts.cache,
       });
@@ -244,12 +272,13 @@ program
 program
   .command("isbn <isbn>")
   .description("Look up a full book record by ISBN-10 or ISBN-13")
-  .option("-s, --source <id|all>", "Source adapter id, or all", "all")
+  .option("-s, --source <ids|all>", "Source adapter id, comma-separated ids, or all", "all")
+  .option("-c, --country <codes>", "Comma-separated ISO 3166-1 alpha-2 country codes")
   .option("--json", "Structured JSON output", false)
   .option("--no-cache", "Ignore the local disk cache")
-  .action(async (isbn: string, opts: { source: string; json: boolean; cache: boolean }) => {
+  .action(async (isbn: string, opts: { source: string; country?: string; json: boolean; cache: boolean }) => {
     try {
-      const res = await getBookByIsbn(isbn, { source: opts.source, noCache: !opts.cache });
+      const res = await getBookByIsbn(isbn, { source: opts.source, country: opts.country, noCache: !opts.cache });
       if (opts.json) {
         console.log(JSON.stringify(res, null, 2));
       } else {
@@ -269,7 +298,8 @@ program
   .option("--province <province>", "Filter by province or region")
   .option("--strict-postal-code", "Show only exact postal code matches", false)
   .option("--strict-cp", "Alias for --strict-postal-code", false)
-  .option("-s, --source <id|all>", "Source adapter id, or all", "all")
+  .option("-s, --source <ids|all>", "Source adapter id, comma-separated ids, or all", "all")
+  .option("-c, --country <codes>", "Comma-separated ISO 3166-1 alpha-2 country codes")
   .option("-l, --limit <n>", "Maximum number of bookstores to show", "20")
   .option("--json", "Structured JSON output", false)
   .option("--no-cache", "Ignore the local disk cache")
@@ -284,6 +314,7 @@ program
         strictPostalCode: boolean;
         strictCp: boolean;
         source: string;
+        country?: string;
         limit: string;
         json: boolean;
         cache: boolean;
@@ -296,6 +327,7 @@ program
         }
         const res = await checkBookStock(isbn, {
           source: opts.source,
+          country: opts.country,
           postalCode,
           city: opts.city,
           province: opts.province,
@@ -322,7 +354,8 @@ program
   .option("--province <name>", "Province or region name")
   .option("--city <city>", "Filter by city or municipality")
   .option("--name <q>", "Filter by bookstore name")
-  .option("-s, --source <id>", "Source adapter id, or all", "all")
+  .option("-s, --source <ids|all>", "Source adapter id, comma-separated ids, or all", "all")
+  .option("-c, --country <codes>", "Comma-separated ISO 3166-1 alpha-2 country codes")
   .option("-l, --limit <n>", "Maximum number of bookstores to show", "30")
   .option("--json", "Structured JSON output", false)
   .option("--no-cache", "Ignore the local disk cache")
@@ -334,6 +367,7 @@ program
       city?: string;
       name?: string;
       source: string;
+      country?: string;
       limit: string;
       json: boolean;
       cache: boolean;
@@ -345,6 +379,7 @@ program
         }
         const res = await findBookstores({
           source: opts.source,
+          country: opts.country,
           postalCode,
           city: opts.city,
           province: opts.province,
@@ -366,10 +401,11 @@ program
 program
   .command("sources")
   .description("List registered source adapters")
+  .option("-c, --country <codes>", "Comma-separated ISO 3166-1 alpha-2 country codes")
   .option("--json", "Structured JSON output", false)
-  .action((opts: { json: boolean }) => {
+  .action((opts: { country?: string; json: boolean }) => {
     try {
-      const res = listSources();
+      const res = listSources({ country: opts.country });
       if (opts.json) {
         console.log(JSON.stringify(res, null, 2));
       } else {
@@ -381,13 +417,31 @@ program
   });
 
 program
+  .command("countries")
+  .description("List countries covered by registered adapters")
+  .option("--json", "Structured JSON output", false)
+  .action((opts: { json: boolean }) => {
+    try {
+      const res = listCountries();
+      if (opts.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        printCountriesHuman(res);
+      }
+    } catch (err) {
+      handleError(err, opts.json);
+    }
+  });
+
+program
   .command("doctor")
   .description("Check per-source connectivity, selectors, local cache, and Node version")
-  .option("-s, --source <id|all>", "Source adapter id, or all", "all")
+  .option("-s, --source <ids|all>", "Source adapter id, comma-separated ids, or all", "all")
+  .option("-c, --country <codes>", "Comma-separated ISO 3166-1 alpha-2 country codes")
   .option("--json", "Structured JSON output", false)
-  .action(async (opts: { source: string; json: boolean }) => {
+  .action(async (opts: { source: string; country?: string; json: boolean }) => {
     try {
-      const report = await runDoctor({ source: opts.source });
+      const report = await runDoctor({ source: opts.source, country: opts.country });
       if (opts.json) {
         console.log(JSON.stringify(report, null, 2));
       } else {

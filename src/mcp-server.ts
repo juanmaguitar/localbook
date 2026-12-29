@@ -6,6 +6,7 @@ import {
   checkBookStock,
   findBookstores,
   getBookByIsbn,
+  listCountries,
   listSources,
   runDoctor,
   searchBooks,
@@ -18,6 +19,16 @@ const READ_ONLY_ANNOTATIONS = {
   idempotentHint: true,
   openWorldHint: true,
 } as const;
+
+const sourceSchema = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .describe("Source adapter id, comma-separated ids, array of ids, or 'all' (default)");
+
+const countrySchema = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .describe("ISO 3166-1 alpha-2 country code, comma-separated codes, or array of codes");
 
 function okJson(data: unknown) {
   return {
@@ -65,10 +76,8 @@ export function createMcpServer(): McpServer {
         "Search books by title, author, keyword, or ISBN across registered local bookstore sources. Read-only.",
       inputSchema: {
         query: z.string().min(1).describe("Search query (title, author, keywords, or ISBN)"),
-        source: z
-          .string()
-          .optional()
-          .describe("Source adapter id, or 'all' to query every source that supports search (default)"),
+        source: sourceSchema,
+        country: countrySchema,
         limit: z
           .number()
           .int()
@@ -79,9 +88,9 @@ export function createMcpServer(): McpServer {
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ query, source, limit }) => {
+    async ({ query, source, country, limit }) => {
       try {
-        const result = await searchBooks(query, { source, limit });
+        const result = await searchBooks(query, { source, country, limit });
         return okJson(result);
       } catch (err) {
         return errJson(err);
@@ -97,13 +106,14 @@ export function createMcpServer(): McpServer {
         "Fetch full book metadata (title, authors, publisher, price, synopsis, availability, and buy/reserve URL) by ISBN-10 or ISBN-13.",
       inputSchema: {
         isbn: z.string().min(10).describe("ISBN-10 or ISBN-13 (hyphens allowed)"),
-        source: z.string().optional().describe("Source adapter id, or 'all' (default)"),
+        source: sourceSchema,
+        country: countrySchema,
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ isbn, source }) => {
+    async ({ isbn, source, country }) => {
       try {
-        const result = await getBookByIsbn(isbn, { source });
+        const result = await getBookByIsbn(isbn, { source, country });
         return okJson(result);
       } catch (err) {
         return errJson(err);
@@ -119,7 +129,8 @@ export function createMcpServer(): McpServer {
         "Check availability of a book by ISBN in independent bookstores, optionally filtered by postal code, city, or province.",
       inputSchema: {
         isbn: z.string().min(10).describe("ISBN-10 or ISBN-13 (hyphens allowed)"),
-        source: z.string().optional().describe("Source adapter id, or 'all' (default)"),
+        source: sourceSchema,
+        country: countrySchema,
         postalCode: z.string().optional().describe("Postal code used to rank nearby bookstores"),
         city: z.string().optional().describe("City/municipality filter"),
         province: z.string().optional().describe("Province or region filter"),
@@ -131,10 +142,11 @@ export function createMcpServer(): McpServer {
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ isbn, source, postalCode, city, province, strictPostalCode, limit }) => {
+    async ({ isbn, source, country, postalCode, city, province, strictPostalCode, limit }) => {
       try {
         const result = await checkBookStock(isbn, {
           source,
+          country,
           postalCode,
           city,
           province,
@@ -155,7 +167,8 @@ export function createMcpServer(): McpServer {
       description:
         "Search directories of independent bookstores by postal code, province, city, or bookstore name.",
       inputSchema: {
-        source: z.string().optional().describe("Source adapter id, or 'all' (default)"),
+        source: sourceSchema,
+        country: countrySchema,
         postalCode: z.string().optional().describe("Postal code (resolved by the source adapter)"),
         city: z.string().optional().describe("City/municipality filter"),
         province: z.string().optional().describe("Province or region filter"),
@@ -164,10 +177,11 @@ export function createMcpServer(): McpServer {
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ source, postalCode, city, province, name, limit }) => {
+    async ({ source, country, postalCode, city, province, name, limit }) => {
       try {
         const result = await findBookstores({
           source,
+          country,
           postalCode,
           city,
           province,
@@ -186,12 +200,32 @@ export function createMcpServer(): McpServer {
     {
       title: "List registered bookstore sources",
       description: "List registered source adapters with id, name, countries, homepage, and capabilities.",
+      inputSchema: {
+        country: countrySchema,
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ country }) => {
+      try {
+        return okJson(listSources({ country }));
+      } catch (err) {
+        return errJson(err);
+      }
+    }
+  );
+
+  server.registerTool(
+    "list_countries",
+    {
+      title: "List countries covered by sources",
+      description:
+        "List every country covered by registered adapters, with the adapter ids and capabilities serving each country.",
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async () => {
       try {
-        return okJson(listSources());
+        return okJson(listCountries());
       } catch (err) {
         return errJson(err);
       }
@@ -205,13 +239,14 @@ export function createMcpServer(): McpServer {
       description:
         "Check connectivity and HTML selectors for registered sources, plus local disk cache and rate limit settings.",
       inputSchema: {
-        source: z.string().optional().describe("Source adapter id, or 'all' (default)"),
+        source: sourceSchema,
+        country: countrySchema,
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ source }) => {
+    async ({ source, country }) => {
       try {
-        const report = await runDoctor({ source });
+        const report = await runDoctor({ source, country });
         return okJson(report);
       } catch (err) {
         return errJson(err);
