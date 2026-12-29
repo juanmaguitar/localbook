@@ -74,6 +74,11 @@ test("country codes are case-insensitive and reject invalid values", () => {
   assert.throws(() => parseCountryCodes("ZZ"), (err: unknown) => {
     return err instanceof CliError && err.code === "INVALID_COUNTRY";
   });
+  for (const input of ["EU", "UN", "UK", "ES,EU"]) {
+    assert.throws(() => parseCountryCodes(input), (err: unknown) => {
+      return err instanceof CliError && err.code === "INVALID_COUNTRY";
+    });
+  }
 });
 
 test("registry filters by country, multi-source list, and intersection", () => {
